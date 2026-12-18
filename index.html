@@ -1,0 +1,631 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Marcador Basketball</title>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;700;900&family=Barlow:wght@400;600&display=swap" rel="stylesheet">
+<style>
+  :root {
+    /* ── AJUSTES DE TAMAÑO ── */
+    --bar-height: 52px;   /* alto de la barra del marcador */
+    --bar-width:  700px;  /* ancho máximo de la barra     */
+
+    --bg: #0a0a0f;
+    --panel: #13131a;
+    --border: #2a2a3a;
+    --text-dim: #555570;
+    --text-mid: #9090b0;
+    --accent: #e8c84a;
+    --foul-color: #e05a2b;
+  }
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  html, body {
+    width: 100%; height: 100%;
+    background: #000;
+    overflow: hidden;
+    font-family: 'Barlow Condensed', sans-serif;
+    color: #fff;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  #camera {
+    position: fixed;
+    inset: 0;
+    width: 100%; height: 100%;
+    object-fit: cover;
+    z-index: 1;
+  }
+
+  #cam-error {
+    position: fixed;
+    inset: 0;
+    z-index: 2;
+    display: none;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    background: #0a0a0f;
+    color: var(--text-mid);
+    font-size: 0.9rem;
+    text-align: center;
+    padding: 24px;
+  }
+
+  /* ── OVERLAY BAR ── */
+  #overlay-bar {
+    position: fixed;
+    left: 50%;
+    transform: translateX(-50%);
+    width: min(98vw, var(--bar-width));
+    z-index: 10;
+    display: flex;
+    align-items: stretch;
+    height: var(--bar-height);
+    bottom: env(safe-area-inset-bottom, 0px);
+    border-radius: 6px;
+    overflow: hidden;
+  }
+  #overlay-bar.pos-top {
+    bottom: auto;
+    top: env(safe-area-inset-top, 0px);
+  }
+
+  .ob-seg {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    height: 100%;
+    background: rgba(10,10,15,0.88);
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
+    position: relative;
+    overflow: hidden;
+    padding: 3px 2px;
+  }
+  .ob-seg::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    height: 3px;
+  }
+  #seg-local::before { background: var(--color-a, #2060e0); }
+  #seg-visit::before { background: var(--color-b, #e03030); }
+
+  .ob-seg.foul {
+    flex: 0 0 clamp(34px, 7.5vw, 54px);
+    gap: 1px;
+    cursor: pointer;
+  }
+  .foul-num {
+    font-size: calc(var(--bar-height) * 0.48);
+    font-weight: 900;
+    color: var(--foul-color);
+    line-height: 1;
+    flex-shrink: 0;
+  }
+  .foul-lbl {
+    font-size: calc(var(--bar-height) * 0.13);
+    color: var(--text-mid);
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    flex-shrink: 0;
+  }
+
+
+  .ob-seg.name {
+    flex: 1;
+    padding: 3px 8px;
+    cursor: pointer;
+  }
+  .name-text {
+    font-size: calc(var(--bar-height) * 0.28);
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 100%;
+  }
+
+  .ob-seg.score {
+    flex: 0 0 clamp(44px, 10vw, 72px);
+  }
+  .score-num {
+    font-size: calc(var(--bar-height) * 0.72);
+    font-weight: 900;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+    flex-shrink: 0;
+  }
+
+
+  .ob-seg.period {
+    flex: 0 0 clamp(40px, 9vw, 64px);
+    background: rgba(20,20,35,0.92);
+  }
+  .period-num {
+    font-size: calc(var(--bar-height) * 0.58);
+    font-weight: 900;
+    color: var(--accent);
+    line-height: 1;
+    flex-shrink: 0;
+  }
+  .period-lbl {
+    font-size: calc(var(--bar-height) * 0.13);
+    color: var(--text-mid);
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+  }
+
+
+  .ob-div {
+    width: 1px;
+    background: var(--border);
+    flex-shrink: 0;
+    align-self: stretch;
+  }
+
+  /* ── UI BUTTONS ── */
+  #ui-btns {
+    position: fixed;
+    right: 8px;
+    z-index: 20;
+    display: flex;
+    gap: 6px;
+    transition: top 0.25s ease, bottom 0.25s ease;
+  }
+  #ui-btns.pos-bottom {
+    top: env(safe-area-inset-top, 8px);
+    bottom: auto;
+  }
+  #ui-btns.pos-top {
+    bottom: env(safe-area-inset-bottom, 8px);
+    top: auto;
+  }
+  .ui-btn {
+    background: rgba(10,10,15,0.7);
+    border: 1px solid var(--border);
+    color: var(--text-mid);
+    font-family: 'Barlow Condensed', sans-serif;
+    font-size: 0.7rem;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    padding: 5px 10px;
+    border-radius: 20px;
+    cursor: pointer;
+    backdrop-filter: blur(4px);
+    -webkit-backdrop-filter: blur(4px);
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
+  }
+  .ui-btn:active { background: rgba(40,40,60,0.9); }
+
+  /* ── MODAL ── */
+  #modal-overlay {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(0,0,0,0.78);
+    z-index: 100;
+    align-items: center;
+    justify-content: center;
+  }
+  #modal-overlay.open { display: flex; }
+  #modal {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 22px;
+    width: min(320px, 90vw);
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  #modal h2 {
+    font-size: 1rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+  }
+  .field-group { display: flex; flex-direction: column; gap: 6px; }
+  .field-group label {
+    font-size: 0.7rem;
+    color: var(--text-mid);
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+  }
+  .field-group input[type="text"] {
+    background: var(--bg);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    color: #fff;
+    font-family: 'Barlow', sans-serif;
+    font-size: 1rem;
+    padding: 8px 12px;
+    outline: none;
+    width: 100%;
+  }
+  .field-group input[type="text"]:focus { border-color: var(--accent); }
+  .color-row { display: flex; gap: 8px; flex-wrap: wrap; }
+  .color-swatch {
+    width: 30px; height: 30px;
+    border-radius: 50%;
+    cursor: pointer;
+    border: 3px solid transparent;
+    transition: border-color 0.12s, transform 0.1s;
+  }
+  .color-swatch:active { transform: scale(0.88); }
+  .color-swatch.selected { border-color: #fff; }
+  .modal-actions { display: flex; gap: 10px; justify-content: flex-end; }
+  .modal-btn {
+    font-family: 'Barlow Condensed', sans-serif;
+    font-size: 0.9rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.07em;
+    padding: 8px 18px;
+    border-radius: 6px;
+    border: none;
+    cursor: pointer;
+  }
+  .modal-btn.cancel { background: var(--border); color: var(--text-mid); }
+  .modal-btn.save   { background: var(--accent); color: #000; }
+</style>
+</head>
+<body>
+
+<video id="camera" autoplay playsinline muted></video>
+<div id="cam-error">
+  <div style="font-size:2.5rem">📷</div>
+  <div id="cam-error-msg">Iniciando cámara…</div>
+</div>
+
+
+<div id="ui-btns" class="pos-bottom">
+  <button class="ui-btn" onclick="togglePosition()">⇅ mover</button>
+  <button class="ui-btn" onclick="toggleFullscreen()">⤢ pantalla</button>
+</div>
+
+<div id="overlay-bar">
+  <div class="ob-seg foul" id="seg-foul-a">
+    <div class="foul-num" id="foul-a">0</div>
+    <div class="foul-lbl">faltas</div>
+  </div>
+  <div class="ob-div"></div>
+  <div class="ob-seg name" id="seg-local">
+    <div class="name-text" id="name-a">LOCAL</div>
+  </div>
+  <div class="ob-div"></div>
+  <div class="ob-seg score" id="seg-score-a">
+    <div class="score-num" id="score-a">0</div>
+  </div>
+  <div class="ob-div"></div>
+  <div class="ob-seg period" id="seg-period">
+    <div class="period-num" id="period-num">1</div>
+    <div class="period-lbl" id="period-lbl">1° CTO</div>
+  </div>
+  <div class="ob-div"></div>
+  <div class="ob-seg score" id="seg-score-b">
+    <div class="score-num" id="score-b">0</div>
+  </div>
+  <div class="ob-div"></div>
+  <div class="ob-seg name" id="seg-visit">
+    <div class="name-text" id="name-b">VISITA</div>
+  </div>
+  <div class="ob-div"></div>
+  <div class="ob-seg foul" id="seg-foul-b">
+    <div class="foul-num" id="foul-b">0</div>
+    <div class="foul-lbl">faltas</div>
+  </div>
+</div>
+
+<div id="modal-overlay">
+  <div id="modal">
+    <h2 id="modal-title">Editar equipo</h2>
+    <div class="field-group">
+      <label>Nombre del equipo</label>
+      <input type="text" id="modal-name" maxlength="20" placeholder="Nombre">
+    </div>
+    <div class="field-group">
+      <label>Color del uniforme</label>
+      <div class="color-row" id="color-swatches"></div>
+    </div>
+    <div class="modal-actions">
+      <button class="modal-btn cancel" onclick="closeModal()">Cancelar</button>
+      <button class="modal-btn save" onclick="saveModal()">Guardar</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const COLORS = [
+  '#ffffff','#e03030','#2060e0','#20a040',
+  '#e8c020','#e07020','#111111','#8040c0',
+  '#40a8e0','#e060a0','#00b894','#d63031'
+];
+const PERIOD_LABELS = ['1° CTO','2° CTO','3° CTO','4° CTO','PRÓRR 1','PRÓRR 2'];
+
+const state = {
+  a: { score: 0, fouls: 0, name: 'LOCAL',  color: '#2060e0' },
+  b: { score: 0, fouls: 0, name: 'VISITA', color: '#e03030' },
+  period: 1,
+  overlayPos: 'bottom'
+};
+
+let modalTeam = null;
+
+// ── CAMERA ──
+// Resolución y cuadros pedidos a la cámara. Menos carga = menos calor y menos trabas
+// al transmitir pantalla. Si quieres más calidad: 1920x1080.
+const CAM_WIDTH  = 1280;
+const CAM_HEIGHT = 720;
+const CAM_FPS    = 30;
+
+let camStream = null;
+let starting  = false;
+
+async function startCamera() {
+  if (starting) return;
+  starting = true;
+  const video = document.getElementById('camera');
+  const errDiv = document.getElementById('cam-error');
+  const errMsg = document.getElementById('cam-error-msg');
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      video: {
+        facingMode: { ideal: 'environment' },
+        width:  { ideal: CAM_WIDTH },
+        height: { ideal: CAM_HEIGHT },
+        frameRate: { ideal: CAM_FPS, max: CAM_FPS }
+      },
+      audio: false
+    });
+    camStream = stream;
+    video.style.display = '';
+    video.srcObject = stream;
+    video.play().catch(() => {});
+    errDiv.style.display = 'none';
+    stream.getVideoTracks().forEach(t => { t.onended = () => { camStream = null; setTimeout(ensureCamera, 500); }; });
+  } catch(e) {
+    video.style.display = 'none';
+    errDiv.style.display = 'flex';
+    errMsg.textContent = e.name === 'NotAllowedError'
+      ? 'Permiso de cámara denegado. Habilitalo en ajustes del navegador.'
+      : 'Error al iniciar la cámara: ' + e.message;
+  } finally {
+    starting = false;
+  }
+}
+
+function stopCamera() {
+  if (camStream) { camStream.getTracks().forEach(t => t.stop()); camStream = null; }
+}
+
+// Si la cámara se cortó o quedó congelada, la reinicia
+async function ensureCamera() {
+  const track = camStream && camStream.getVideoTracks()[0];
+  if (!track || track.readyState !== 'live') { stopCamera(); await startCamera(); return; }
+  const video = document.getElementById('camera');
+  if (video.paused) video.play().catch(() => {});
+}
+
+// Vigilante: reinicia la cámara si se cortó o si la imagen dejó de actualizarse
+let lastFrameAt = Date.now();
+{
+  const video = document.getElementById('camera');
+  if ('requestVideoFrameCallback' in HTMLVideoElement.prototype) {
+    const tick = () => { lastFrameAt = Date.now(); video.requestVideoFrameCallback(tick); };
+    video.requestVideoFrameCallback(tick);
+  }
+}
+setInterval(() => {
+  if (document.visibilityState !== 'visible') return;
+  const track = camStream && camStream.getVideoTracks()[0];
+  if (!track || track.readyState !== 'live') { ensureCamera(); return; }
+  if ('requestVideoFrameCallback' in HTMLVideoElement.prototype && Date.now() - lastFrameAt > 4000) {
+    lastFrameAt = Date.now();       // evita reiniciar en bucle
+    stopCamera();
+    startCamera();
+  }
+}, 2000);
+
+// Mantener la pantalla encendida (si se apaga, la transmisión de pantalla se congela)
+let wakeLock = null;
+async function requestWakeLock() {
+  try {
+    if ('wakeLock' in navigator && !wakeLock) {
+      wakeLock = await navigator.wakeLock.request('screen');
+      wakeLock.addEventListener('release', () => { wakeLock = null; });
+    }
+  } catch(e) {}
+}
+
+// Al volver a esta pestaña/app: recuperar pantalla encendida y cámara
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') { requestWakeLock(); ensureCamera(); }
+});
+
+// ── TOUCH / CLICK HANDLER ──
+const SEG_IDS = ['seg-foul-a','seg-local','seg-score-a','seg-period','seg-score-b','seg-visit','seg-foul-b'];
+
+function pointInRect(x, y, rect) {
+  return x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom;
+}
+
+function getZone(clientX) {
+  for (let i = 0; i < SEG_IDS.length; i++) {
+    const r = document.getElementById(SEG_IDS[i]).getBoundingClientRect();
+    if (clientX >= r.left && clientX <= r.right) return i;
+  }
+  return clientX < window.innerWidth / 2 ? 2 : 4;
+}
+
+function handleTap(isTop, clientX) {
+  const delta = isTop ? 1 : -1;
+  const zone  = getZone(clientX);
+  switch(zone) {
+    case 0: addFoul('a', delta);  break;
+    case 1: addScore('a', delta); break;
+    case 2: addScore('a', delta); break;
+    case 3: changePeriod(delta);  break;
+    case 4: addScore('b', delta); break;
+    case 5: addScore('b', delta); break;
+    case 6: addFoul('b', delta);  break;
+  }
+}
+
+// Name segments get click listeners directly for editing
+document.getElementById('seg-local').addEventListener('click', e => {
+  if (document.getElementById('modal-overlay').classList.contains('open')) return;
+  const isTop = e.clientY < window.innerHeight / 2;
+  if (!isTop) { openModal('a'); return; }
+  addScore('a', 1);
+});
+document.getElementById('seg-visit').addEventListener('click', e => {
+  if (document.getElementById('modal-overlay').classList.contains('open')) return;
+  const isTop = e.clientY < window.innerHeight / 2;
+  if (!isTop) { openModal('b'); return; }
+  addScore('b', 1);
+});
+
+// All other segments and background use document listener
+document.addEventListener('click', e => {
+  requestWakeLock();
+  if (document.getElementById('modal-overlay').classList.contains('open')) return;
+  // ignore UI buttons
+  if (e.target.closest('#ui-btns')) return;
+  // ignore modal
+  if (e.target.closest('#modal')) return;
+  // ignore name segments (handled above)
+  if (e.target.closest('#seg-local') || e.target.closest('#seg-visit')) return;
+
+  const isTop = e.clientY < window.innerHeight / 2;
+  handleTap(isTop, e.clientX);
+});
+
+// ── STATE ──
+function clamp(v, mn, mx) { return Math.max(mn, Math.min(mx, v)); }
+function addScore(t, d)   { state[t].score  = clamp(state[t].score  + d, 0, 999); render(); }
+function addFoul(t, d)    { state[t].fouls  = clamp(state[t].fouls  + d, 0, 40);  render(); }
+function changePeriod(d)  { state.period    = clamp(state.period    + d, 1, 6);   render(); }
+
+// ── RENDER ──
+function render() {
+  ['a', 'b'].forEach(t => {
+    document.getElementById('score-' + t).textContent = state[t].score;
+    document.getElementById('foul-'  + t).textContent = state[t].fouls;
+    document.getElementById('name-'  + t).textContent = state[t].name.toUpperCase();
+  });
+  const bar = document.getElementById('overlay-bar');
+  bar.style.setProperty('--color-a', state.a.color);
+  bar.style.setProperty('--color-b', state.b.color);
+  const p = state.period;
+  document.getElementById('period-num').textContent = p;
+  document.getElementById('period-lbl').textContent = PERIOD_LABELS[p - 1] || ('PRÓRR ' + (p - 4));
+}
+
+// ── POSITION ──
+function togglePosition() {
+  state.overlayPos = state.overlayPos === 'bottom' ? 'top' : 'bottom';
+  applyLayout();
+}
+
+function applyLayout() {
+  const bar  = document.getElementById('overlay-bar');
+  const btns = document.getElementById('ui-btns');
+  if (state.overlayPos === 'top') {
+    bar.style.top    = 'env(safe-area-inset-top, 0px)';
+    bar.style.bottom = '';
+    bar.classList.add('pos-top');
+    btns.classList.remove('pos-bottom');
+    btns.classList.add('pos-top');
+  } else {
+    bar.style.bottom = 'env(safe-area-inset-bottom, 0px)';
+    bar.style.top    = '';
+    bar.classList.remove('pos-top');
+    btns.classList.remove('pos-top');
+    btns.classList.add('pos-bottom');
+  }
+}
+
+// ── FULLSCREEN ──
+function toggleFullscreen() {
+  if (!document.fullscreenElement && !document.webkitFullscreenElement) {
+    const el = document.documentElement;
+    if (el.requestFullscreen) el.requestFullscreen();
+    else if (el.webkitRequestFullscreen) el.webkitRequestFullscreen();
+  } else {
+    if (document.exitFullscreen) document.exitFullscreen();
+    else if (document.webkitExitFullscreen) document.webkitExitFullscreen();
+  }
+}
+
+// ── MODAL ──
+function buildSwatches(sel) {
+  const c = document.getElementById('color-swatches');
+  c.innerHTML = '';
+  COLORS.forEach(hex => {
+    const sw = document.createElement('div');
+    sw.className = 'color-swatch' + (hex === sel ? ' selected' : '');
+    sw.style.background = hex;
+    sw.onclick = () => {
+      c.querySelectorAll('.color-swatch').forEach(s => s.classList.remove('selected'));
+      sw.classList.add('selected');
+    };
+    c.appendChild(sw);
+  });
+}
+
+function openModal(t) {
+  modalTeam = t;
+  document.getElementById('modal-title').textContent =
+    t === 'a' ? 'Editar Equipo Local' : 'Editar Equipo Visita';
+  document.getElementById('modal-name').value = state[t].name;
+  buildSwatches(state[t].color);
+  document.getElementById('modal-overlay').classList.add('open');
+  setTimeout(() => document.getElementById('modal-name').focus(), 100);
+}
+
+function closeModal() {
+  document.getElementById('modal-overlay').classList.remove('open');
+  modalTeam = null;
+}
+
+function rgbToHex(str) {
+  const m = str.match(/rgb\((\d+),\s*(\d+),\s*(\d+)\)/);
+  if (!m) return str;
+  return '#' + [m[1], m[2], m[3]].map(x => parseInt(x).toString(16).padStart(2, '0')).join('');
+}
+
+function saveModal() {
+  if (!modalTeam) return;
+  const name = document.getElementById('modal-name').value.trim();
+  if (name) state[modalTeam].name = name;
+  const sel = document.querySelector('.color-swatch.selected');
+  if (sel) state[modalTeam].color = rgbToHex(sel.style.background) || state[modalTeam].color;
+  closeModal();
+  render();
+}
+
+document.getElementById('modal-overlay').addEventListener('click', function(e) {
+  if (e.target === this) closeModal();
+});
+document.getElementById('modal-name').addEventListener('keydown', e => {
+  if (e.key === 'Enter') saveModal();
+});
+
+// ── INIT ──
+startCamera();
+requestWakeLock();
+render();
+applyLayout();
+</script>
+</body>
+</html>
