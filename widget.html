@@ -1,0 +1,268 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Marcador Basketball (widget)</title>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;700;900&display=swap" rel="stylesheet">
+<!--
+  VERSIÓN WIDGET: solo la barra, sin cámara, fondo transparente.
+  Pensada para cargarse como "Web widget" encima del video (Prism Live Studio u otra app).
+  Todo el widget es zona de toque; la barra es una franja abajo (o arriba) del widget.
+
+  Parámetros en la URL (todos opcionales):
+    l   = nombre local            v   = nombre visita
+    cl  = color local (hex sin #) cv  = color visita (hex sin #)
+    h   = alto de la barra en % del alto del widget (por defecto 9)
+    pos = bottom (por defecto) o top
+    bg  = color de fondo solo para probar en un navegador (ej. bg=555555)
+
+  Ejemplo:
+    widget.html?l=Manquehue%20U15&v=Llo-Lleo%20U15&cl=e03030&cv=ffffff
+
+  Toque en cualquier parte del widget: mitad superior SUBE, mitad inferior BAJA.
+  La columna donde se toca decide qué cambia: faltas local | puntos local | período |
+  puntos visita | faltas visita. Fuera del ancho de la barra, izquierda = puntos local,
+  derecha = puntos visita.
+-->
+<style>
+  :root {
+    --border: #2a2a3a;
+    --text-mid: #9090b0;
+    --accent: #e8c84a;
+    --foul-color: #e05a2b;
+    --color-a: #2060e0;
+    --color-b: #e03030;
+  }
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  html, body {
+    width: 100%; height: 100%;
+    background: transparent;
+    overflow: hidden;
+    font-family: 'Barlow Condensed', 'Arial Narrow', sans-serif;
+    color: #fff;
+    user-select: none;
+    -webkit-user-select: none;
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
+  }
+
+  /* ── BARRA: llena el widget completo ── */
+  #bar {
+    --bar-h: 9vh;                       /* alto de la barra (parámetro h) */
+    position: fixed;
+    left: 50%;
+    transform: translateX(-50%);
+    bottom: 1.5vh;                      /* con pos=top: se usa top */
+    height: var(--bar-h);
+    width: min(98vw, calc(var(--bar-h) * 13.5));
+    display: flex;
+    align-items: stretch;
+    border-radius: 6px;
+    overflow: hidden;
+    container-type: size;
+  }
+  #bar.pos-top { bottom: auto; top: 1.5vh; }
+
+  .seg {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-width: 0;
+    height: 100%;
+    background: rgba(10, 10, 15, 0.94);
+    position: relative;
+    overflow: hidden;
+    padding: 7vh 0.5vw 1vh;
+    padding: 7cqh 0.5cqw 1cqh;
+  }
+  .seg + .seg { border-left: 1px solid var(--border); }
+
+  /* franja de color del uniforme */
+  .seg.name::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    height: 7%;
+    min-height: 2px;
+  }
+  #seg-name-a::before { background: var(--color-a); }
+  #seg-name-b::before { background: var(--color-b); }
+
+  .seg.foul   { flex: 0 0 9%; gap: 2cqh; }
+  .seg.name   { flex: 1 1 0; padding-left: 1.5cqw; padding-right: 1.5cqw; }
+  .seg.score  { flex: 0 0 12%; }
+  .seg.period { flex: 0 0 11%; background: rgba(20, 20, 35, 0.96); }
+
+  /* Tamaños relativos al alto/ancho del widget (con respaldo en vh/vw) */
+  .score-num {
+    font-size: 8vh;
+    font-size: min(78cqh, 10cqw);
+    font-weight: 900;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+  }
+  .foul-num {
+    font-size: 5vh;
+    font-size: min(52cqh, 6cqw);
+    font-weight: 900;
+    color: var(--foul-color);
+    line-height: 1;
+  }
+  .foul-lbl, .period-lbl {
+    font-size: 2vh;
+    font-size: min(15cqh, 1.5cqw);
+    color: var(--text-mid);
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    line-height: 1;
+  }
+  .period-num {
+    font-size: 6vh;
+    font-size: min(56cqh, 7cqw);
+    font-weight: 900;
+    color: var(--accent);
+    line-height: 1;
+  }
+  .name-text {
+    font-size: 3vh;
+    font-size: min(36cqh, 3cqw);
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 100%;
+  }
+</style>
+</head>
+<body>
+
+<div id="bar">
+  <div class="seg foul" data-t="fa">
+    <div class="foul-num" id="foul-a">0</div>
+    <div class="foul-lbl">faltas</div>
+  </div>
+  <div class="seg name" id="seg-name-a" data-t="sa">
+    <div class="name-text" id="name-a">LOCAL</div>
+  </div>
+  <div class="seg score" data-t="sa">
+    <div class="score-num" id="score-a">0</div>
+  </div>
+  <div class="seg period" data-t="p">
+    <div class="period-num" id="period-num">1</div>
+    <div class="period-lbl" id="period-lbl">1° CTO</div>
+  </div>
+  <div class="seg score" data-t="sb">
+    <div class="score-num" id="score-b">0</div>
+  </div>
+  <div class="seg name" id="seg-name-b" data-t="sb">
+    <div class="name-text" id="name-b">VISITA</div>
+  </div>
+  <div class="seg foul" data-t="fb">
+    <div class="foul-num" id="foul-b">0</div>
+    <div class="foul-lbl">faltas</div>
+  </div>
+</div>
+
+<script>
+const PERIOD_LABELS = ['1° CTO','2° CTO','3° CTO','4° CTO','PRÓRR 1','PRÓRR 2'];
+const STORAGE_KEY = 'marcadorWidget.v1';
+const MAX_AGE_MS  = 60 * 60 * 1000; // si pasó más de 1 hora sin tocar, arranca en cero
+
+// ── Parámetros de la URL ──
+const q = new URLSearchParams(location.search);
+function pickColor(v, fallback) {
+  if (!v) return fallback;
+  v = v.trim();
+  if (/^[0-9a-f]{3}([0-9a-f]{3})?$/i.test(v)) v = '#' + v;
+  return (window.CSS && CSS.supports('color', v)) ? v : fallback;
+}
+const cfg = {
+  nameA:  (q.get('l') || 'LOCAL').slice(0, 24),
+  nameB:  (q.get('v') || 'VISITA').slice(0, 24),
+  colorA: pickColor(q.get('cl'), '#2060e0'),
+  colorB: pickColor(q.get('cv'), '#e03030'),
+};
+if (q.get('bg')) document.body.style.background = pickColor(q.get('bg'), 'transparent');
+{
+  const h = parseFloat(q.get('h'));
+  const bar = document.getElementById('bar');
+  if (h >= 3 && h <= 40) bar.style.setProperty('--bar-h', h + 'vh');
+  if ((q.get('pos') || '').toLowerCase() === 'top') bar.classList.add('pos-top');
+}
+
+// ── Estado (se conserva si la página se recarga durante el partido) ──
+const state = { a: { score: 0, fouls: 0 }, b: { score: 0, fouls: 0 }, period: 1 };
+
+function load() {
+  try {
+    const s = JSON.parse(localStorage.getItem(STORAGE_KEY));
+    if (s && s.nameA === cfg.nameA && s.nameB === cfg.nameB && Date.now() - s.ts < MAX_AGE_MS) {
+      state.a = s.a; state.b = s.b; state.period = s.period;
+    }
+  } catch (e) {}
+}
+function save() {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({
+      a: state.a, b: state.b, period: state.period,
+      nameA: cfg.nameA, nameB: cfg.nameB, ts: Date.now()
+    }));
+  } catch (e) {}
+}
+
+const clamp = (v, mn, mx) => Math.max(mn, Math.min(mx, v));
+
+function apply(target, delta) {
+  switch (target) {
+    case 'sa': state.a.score = clamp(state.a.score + delta, 0, 999); break;
+    case 'sb': state.b.score = clamp(state.b.score + delta, 0, 999); break;
+    case 'fa': state.a.fouls = clamp(state.a.fouls + delta, 0, 40);  break;
+    case 'fb': state.b.fouls = clamp(state.b.fouls + delta, 0, 40);  break;
+    case 'p':  state.period  = clamp(state.period  + delta, 1, 6);   break;
+  }
+  save();
+  render();
+}
+
+function render() {
+  document.getElementById('score-a').textContent = state.a.score;
+  document.getElementById('score-b').textContent = state.b.score;
+  document.getElementById('foul-a').textContent  = state.a.fouls;
+  document.getElementById('foul-b').textContent  = state.b.fouls;
+  document.getElementById('name-a').textContent  = cfg.nameA;
+  document.getElementById('name-b').textContent  = cfg.nameB;
+  document.getElementById('period-num').textContent = state.period;
+  document.getElementById('period-lbl').textContent =
+    PERIOD_LABELS[state.period - 1] || ('PRÓRR ' + (state.period - 4));
+  const root = document.documentElement.style;
+  root.setProperty('--color-a', cfg.colorA);
+  root.setProperty('--color-b', cfg.colorB);
+}
+
+// Todo el widget es zona de toque.
+// Mitad superior = sube, mitad inferior = baja. La columna (x) decide qué cambia.
+const barEl = document.getElementById('bar');
+const segs = [...barEl.children];
+document.addEventListener('click', e => {
+  const delta = e.clientY < window.innerHeight / 2 ? 1 : -1;
+  const br = barEl.getBoundingClientRect();
+  let target;
+  if (e.clientX < br.left)       target = 'sa';
+  else if (e.clientX > br.right) target = 'sb';
+  else {
+    const seg = segs.find(s => { const r = s.getBoundingClientRect(); return e.clientX >= r.left && e.clientX < r.right; });
+    target = (seg || segs[0]).dataset.t;
+  }
+  apply(target, delta);
+});
+
+load();
+render();
+</script>
+</body>
+</html>
